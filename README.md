@@ -38,15 +38,25 @@ readiness-triage diagnose .local/web.json
 
 To use a model, set `READINESS_ENDPOINT`, `READINESS_API_KEY`, `READINESS_MODEL` (and `READINESS_PROVIDER=openai` for OpenAI) and add `--strategy llm` or `--strategy cascade` together with `--allow-model-calls`. See [docs/usage.md](docs/usage.md).
 
-## Three strategies, one set of evidence
+## Architecture
+
+Read-only collection and replay share an evidence bundle. Rules, LLM and cascade are alternative strategies; the LLM proposes a known cause with evidence IDs. Recommendations are fixed by application code.
 
 ```mermaid
-flowchart LR
-    B["Evidence bundle"] --> R["rules"]
-    B --> L["llm: one request"]
-    R -->|"concludes"| D["Diagnosis + fixed recommendation"]
-    R -->|"abstains (cascade only)"| L
-    L --> V["Contract check: known cause, cited IDs exist"] --> D
+flowchart TD
+  K8S[("Kubernetes API")] -->|"read-only collection"| COL["Collector and redaction"]
+  COL --> B[("Evidence bundle")]
+  subgraph LOCAL["Local triage and replay"]
+    B --> R["Rules strategy"]
+    B --> L["LLM strategy: one request"]
+    R -->|"cascade abstains"| L
+    R --> D["Known cause and fixed recommendation"]
+    L --> V["Contract and evidence-ID validation"]
+    V --> D
+    D --> E["Evaluation and reports"]
+  end
+  L --> MODEL["Configured model endpoint"]
+  MODEL --> L
 ```
 
 `rules` never calls a model. `llm` makes one request (retried on 429/5xx, at most three attempts). `cascade` asks the model only when the rules abstain.
